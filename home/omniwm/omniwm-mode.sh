@@ -137,10 +137,32 @@ OMNIWM_HOTKEYS=(
     "move.right=Option+Command+R"
     "move.up=Unassigned"
     "move.down=Unassigned"
-    # Workspace 2, and the id is base 0: switchWorkspace.0 is Option+1, so the
-    # second workspace is index 1. Reads as Option+Command+Shift+2 on the keycaps.
-    "moveToWorkspace.1=Option+Shift+Command+2"
 )
+
+# The nine workspaces, moved off Option entirely.
+#
+# OmniWM ships switchWorkspace on Option+1..9 and moveToWorkspace on
+# Option+Shift+1..9, and on a Mac that is not a free chord: Option is the
+# character-composition modifier. On the Spanish layout of this MacBook's own
+# keyboard Option+2 is `@`, Option+1 is `|` and Option+3 is `#`, so those
+# defaults cost an email address. Control composes nothing on any layout.
+#
+# The scheme itself is unchanged -- plain chord switches, Shift takes the window
+# along -- only the modifier is. Control+Option+1..9 is left alone; that is
+# focusColumn.
+#
+# One risk, stated rather than hidden: Control+1..9 is macOS's own "Switch to
+# Desktop N". Entries 118..126 are absent from com.apple.symbolichotkeys here, so
+# they sit at the system default and do not fire today, but enabling several
+# macOS Spaces would bring them back. Control+Command+1..9 and
+# Control+Command+Shift+1..9 are the escape hatch, both free.
+#
+# The ids are base 0 and the keycap is one higher: switchWorkspace.0 is workspace
+# 1.
+for workspace in 0 1 2 3 4 5 6 7 8; do
+    OMNIWM_HOTKEYS+=("switchWorkspace.$workspace=Control+$((workspace + 1))")
+    OMNIWM_HOTKEYS+=("moveToWorkspace.$workspace=Control+Shift+$((workspace + 1))")
+done
 
 ipc_up() {
     [ -n "$OMNIWMCTL" ] && "$OMNIWMCTL" ping &>/dev/null
