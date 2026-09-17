@@ -50,7 +50,7 @@ function resizeWindow(application)
 	f.x = max.x + 2
 	f.y = max.y + high_bar + 2
 	f.w = max.w - 3
-	f.h = max.h/2
+	f.h = max.h*2/3
 	hs.timer.doAfter(
 		0.2,
 		function()
