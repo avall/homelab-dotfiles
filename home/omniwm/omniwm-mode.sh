@@ -164,6 +164,37 @@ for workspace in 0 1 2 3 4 5 6 7 8; do
     OMNIWM_HOTKEYS+=("moveToWorkspace.$workspace=Control+Shift+$((workspace + 1))")
 done
 
+# Settings that are not hotkeys, as `table.key=literal` pairs. The value is
+# written into settings.toml verbatim, so it has to be valid TOML already:
+# `true`, a bare number, or a quoted string.
+#
+# THE ONLY REASON THIS LIST EXISTS
+#
+# OmniWM 0.7.1 draws solid focus borders with square corners over windows whose
+# own corners are rounded, so the border colour runs through the transparent
+# corner pixels. Upstream bug, reported and still open:
+# https://github.com/BarutSRB/OmniWM/issues/726 -- a regression in 0.7.0, where
+# commit 224ef4b replaced the rounded CAShapeLayer ring with private
+# CALayer.rim*/cornerRadii calls.
+#
+# Gradient borders are drawn by a different, rounded-path renderer, which the
+# bug does not touch. So the border is switched to a gradient whose two stops
+# are the same colour: identical to the solid border to look at, drawn by the
+# renderer that follows the window outline. Verified by eye on this machine.
+#
+# Both stops are borders.color, kept in step by the loop below. Change the
+# colour in OmniWM's own settings and the two stops follow on the next sync.
+#
+# Remove this whole block once 726 is fixed and the solid renderer rounds again.
+OMNIWM_SETTINGS=(
+    "borders.gradient.enabled=true"
+    "borders.gradient.direction=\"topLeftToBottomRight\""
+)
+for channel in red green blue alpha; do
+    OMNIWM_SETTINGS+=("borders.gradient.start.$channel=@borders.color.$channel")
+    OMNIWM_SETTINGS+=("borders.gradient.end.$channel=@borders.color.$channel")
+done
+
 ipc_up() {
     [ -n "$OMNIWMCTL" ] && "$OMNIWMCTL" ping &>/dev/null
 }
@@ -287,6 +318,111 @@ PY
 # Takes effect at the next OmniWM launch, never in the running instance. Running
 # it while OmniWM is up is still worth doing -- OmniWM only exports the file when
 # its own settings change, so in practice the binding sits there waiting.
+# Writes OMNIWM_SETTINGS into settings.toml. Same rules as sync_hotkeys: edits
+# in place so nothing else in the file moves, re-parses before writing, and only
+# takes effect at the next OmniWM launch.
+#
+# A value of `@other.table.key` copies whatever that key currently holds instead
+# of hardcoding it, which is what keeps the gradient stops equal to the border
+# colour without freezing the colour itself.
+sync_settings() {
+    [ -f "$SETTINGS" ] || return 0
+    local python
+    python="$(python_with_tomllib)" || return 0
+
+    "$python" - "$SETTINGS" "${OMNIWM_SETTINGS[@]}" <<'PY'
+import pathlib, sys, tomllib
+
+path = pathlib.Path(sys.argv[1])
+wanted = [pair.split("=", 1) for pair in sys.argv[2:]]
+lines = path.read_text().splitlines(keepends=True)
+doc = tomllib.loads("".join(lines))
+changed = []
+
+
+def lookup(dotted):
+    node = doc
+    for part in dotted.split("."):
+        if not isinstance(node, dict) or part not in node:
+            return None
+        node = node[part]
+    return node
+
+
+def literal(value):
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str):
+        return f'"{value}"'
+    return repr(value)
+
+
+def table_range(name):
+    header = f"[{name}]"
+    for i, line in enumerate(lines):
+        if line.strip() != header:
+            continue
+        for j in range(i + 1, len(lines)):
+            if lines[j].lstrip().startswith("["):
+                return i, j
+        return i, len(lines)
+    return None
+
+
+for dotted, raw in wanted:
+    table, _, key = dotted.rpartition(".")
+    if raw.startswith("@"):
+        referenced = lookup(raw[1:])
+        if referenced is None:
+            print(f"Skipping {dotted}: {raw[1:]} is not set", file=sys.stderr)
+            continue
+        value = literal(referenced)
+    else:
+        value = raw
+
+    current = lookup(dotted)
+    if current is not None and literal(current) == value:
+        continue
+
+    span = table_range(table)
+    if span is None:
+        # A table OmniWM has never written. Appended rather than slotted in
+        # alphabetically: OmniWM rewrites the whole file in its own order the
+        # first time it exports again.
+        #
+        # One element per line, because table_range compares whole lines. Pushed
+        # as a single "\n[table]\nkey = value\n" string it matched nothing, and
+        # the next key in the same table appended a second header -- caught by
+        # the re-parse below as "Cannot declare ('borders', 'gradient') twice".
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] += "\n"
+        lines.extend(["\n", f"[{table}]\n", f"{key} = {value}\n"])
+    else:
+        start, end = span
+        for j in range(start + 1, end):
+            if lines[j].split("=", 1)[0].strip() == key:
+                lines[j] = f"{key} = {value}\n"
+                break
+        else:
+            lines.insert(start + 1, f"{key} = {value}\n")
+    changed.append(dotted)
+
+if not changed:
+    sys.exit(0)
+
+text = "".join(lines)
+try:
+    tomllib.loads(text)
+except tomllib.TOMLDecodeError as error:
+    print(f"Refusing to write settings.toml: {error}", file=sys.stderr)
+    sys.exit(1)
+
+path.write_text(text)
+print(f"Set {len(changed)} setting(s), live at the next OmniWM launch: "
+      + ", ".join(changed))
+PY
+}
+
 sync_hotkeys() {
     [ -f "$SETTINGS" ] || return 0
     PYTHON="$(python_with_tomllib)" || return 0
@@ -345,6 +481,7 @@ apply() {
     # meant a fresh machine never got them.
     repair_app_rules
     sync_hotkeys
+    sync_settings
 
     if ! ipc_up; then
         ipc_warning
@@ -369,6 +506,7 @@ case "${1:-toggle}" in
         ;;
     rules) sync_rules ;;
     hotkeys) sync_hotkeys ;;
+    settings) sync_settings ;;
     repair) repair_app_rules ;;
     # What the launchd agent runs. The three parts are independent: the rules
     # need IPC and are lost on every restart, the other two need only the file.
@@ -380,10 +518,11 @@ case "${1:-toggle}" in
         repair_app_rules
         sync_rules
         sync_hotkeys
+        sync_settings
         ;;
     status) current_mode ;;
     *)
-        echo "Usage: ${0##*/} [niri|hyprland|toggle|rules|hotkeys|repair|sync|status]" >&2
+        echo "Usage: ${0##*/} [niri|hyprland|toggle|rules|hotkeys|settings|repair|sync|status]" >&2
         exit 1
         ;;
 esac
