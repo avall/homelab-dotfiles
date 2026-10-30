@@ -128,10 +128,20 @@ end
 -- blacklisted there so the two would not overlap. JankyBorders is gone now --
 -- stopped and unregistered -- and OmniWM paints the borders instead.
 --
--- OmniWM has no per-application blacklist, so it paints Alacritty too and this
--- one is drawn on top of it. Keeping both is deliberate: OmniWM's is a flat 5.0
--- points in a single colour with no distinction between focused and unfocused,
--- and this adds the thin orange line that marks the terminal out.
+-- OmniWM's [borders] section carries no per-application exclusion, so it paints
+-- Alacritty too and this one is drawn on top of it. Keeping both is deliberate:
+-- OmniWM's makes no distinction between focused and unfocused, and reads as one
+-- colour even though it is configured as a gradient: both stops of
+-- [borders.gradient] are the same cyan, which is a workaround for OmniWM 0.7.1
+-- painting square corners through the transparent corner pixels of a window
+-- whose own corners are rounded. This adds the thin orange line that marks the
+-- terminal out from every other window.
+--
+-- Its width is 3.0 points, read from the live ~/.config/omniwm/settings.toml.
+-- modes/niri.toml and modes/hyprland.toml say 5.0, and that is not the value in
+-- force: omniwm-mode.sh writes individual keys and never borders.width, and its
+-- own header records that the mode files' values were measured on 0.6.5 and
+-- never re-tested. Trust settings.toml, which OmniWM itself writes.
 local BORDER_APP = "Alacritty"
 -- Measured rather than derived, on a 2x display, back when JankyBorders drew the
 -- 6.0-point band this was meant to halve: that band ran from 1 point inside the
@@ -220,7 +230,12 @@ function borderWhenFocused(applicationName)
 	-- `unfocused`, `hidden`, then `visible`: bringing the terminal back emits no
 	-- windowFocused and no windowMoved at all, so with the two above alone the
 	-- border was never drawn on the one path that matters.
-	filter:subscribe(hs.window.filter.windowVisible, function(window) showBorder(window) end)
+	-- Unhiding emits this once per window of the application, on any display.
+	filter:subscribe(hs.window.filter.windowVisible, function(window)
+		if window == window:application():mainWindow() then
+			showBorder(window)
+		end
+	end)
 	filter:subscribe(hs.window.filter.windowUnfocused, hideBorder)
 	filter:subscribe(hs.window.filter.windowHidden, hideBorder)
 	filter:subscribe(hs.window.filter.windowDestroyed, hideBorder)

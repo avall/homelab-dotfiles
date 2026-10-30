@@ -253,7 +253,26 @@ sync_rules() {
 # here and picking it by position would silently skip every sync.
 python_with_tomllib() {
     local candidate
-    for candidate in /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3; do
+    # Unversioned names first, then the newest pythonX.Y found.
+    #
+    # Probing only the three unversioned paths was not enough. Homebrew's
+    # python@3.x formula guarantees pythonX.Y on PATH and nothing else: a 3.14.8
+    # upgrade left /opt/homebrew/bin/python3 gone with only python3.14 beside
+    # it, so every hardcoded candidate failed, this returned 1, and sync_hotkeys
+    # and repair_app_rules became silent no-ops -- the hotkeys simply stopped
+    # being reapplied with nothing in the log to say why.
+    #
+    # An unmatched glob expands to its own literal pattern, which the -x test
+    # rejects, so a machine with no versioned interpreter costs one failed test
+    # per path rather than an error.
+    for candidate in \
+        "$(command -v python3 2>/dev/null)" \
+        /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3 \
+        $(printf '%s\n' /opt/homebrew/bin/python3.[0-9]* /usr/local/bin/python3.[0-9]* \
+            /usr/bin/python3.[0-9]* 2>/dev/null | sort -Vr)
+    do
+        [ -n "$candidate" ] || continue
+        case "$candidate" in *-config) continue ;; esac
         if [ -x "$candidate" ] && "$candidate" -c 'import tomllib' 2>/dev/null; then
             echo "$candidate"
             return 0
