@@ -5,6 +5,10 @@
 -- reloaded and is behaving unexpectedly.
 require("hs.ipc")
 
+-- Must precede every window filter. Watching OmniWM blocks both main threads on
+-- Accessibility calls for seconds, and hotkey presses queue up meanwhile.
+hs.window.filter.ignoreAlways["OmniWM"] = true
+
 function bindHotkey(appName, appFileFinder, ctrlKey, key, hiddableAndResizable, wait)
 	hs.hotkey.bind(
 		ctrlKey,
