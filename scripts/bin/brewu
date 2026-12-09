@@ -16,6 +16,6 @@ echo "$(whoami) ALL=(ALL) NOPASSWD: ALL" | sudo tee "$SUDOERS_FILE" > /dev/null
 echo "🔓 Temporal rule created."
 
 # Paso 3: upgrade sin prompts
-brew upgrade --greedy
+brew upgrade --greedy-auto-updates
 
 echo "🎉 all brew apps  upgraded."
